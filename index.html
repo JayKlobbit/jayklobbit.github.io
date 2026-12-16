@@ -72,14 +72,38 @@
     var win = doc.defaultView, hist = win && win.history;
     var entries = Array.prototype.map.call(list.children, entryOf);
     var box = doc.getElementById("q"), sel = doc.getElementById("sort"), kind = "all", timer = null, pressed = null;
+    /* Typing in the search box only hides and shows cards, and only those whose state changes: the cards are not sorted or moved again. Moving all of
+       them on every letter (as this did until 2026-12-16) made a phone lay the whole list out again and froze the keyboard for seconds. Only a change
+       of the sort moves cards, and then as one batch. */
+    var sortedBy = null, none = doc.getElementById("none");
+    function filter() {
+      var q = fold(box.value.trim()), any = false;
+      for (var i = 0; i < entries.length; i++) {
+        var e = entries[i], hide = !matches(e, q, kind);
+        if (e.el.hidden !== hide) e.el.hidden = hide;
+        if (!hide) any = true;
+      }
+      if (none) none.hidden = any;
+    }
     function show() {
-      var q = fold(box.value.trim()), sorted = order(entries, sel.value);
-      sorted.forEach(function (e) {
-        e.el.hidden = !matches(e, q, kind);
-        list.appendChild(e.el);
-      });
-      var none = doc.getElementById("none");
-      if (none) none.hidden = sorted.some(function (e) { return !e.el.hidden; });
+      if (sortedBy !== sel.value) {
+        var sorted = order(entries, sel.value), moved = false;
+        for (var i = 0; i < sorted.length; i++) if (list.children[i] !== sorted[i].el) { moved = true; break; }
+        if (moved) {
+          var frag = doc.createDocumentFragment();
+          sorted.forEach(function (e) { frag.appendChild(e.el); });
+          list.appendChild(frag);
+        }
+        sortedBy = sel.value;
+      }
+      filter();
+    }
+    /* the letters must appear at once: the list follows a moment after the last one */
+    var typing = null;
+    function typed() {
+      win.clearTimeout(typing);
+      typing = win.setTimeout(filter, 120);
+      later();
     }
     /* what to keep in this history entry: the controls, and the card the visitor is on or just pressed (its link and its distance from the top) */
     function remember(card) {
@@ -126,7 +150,7 @@
       var card = ev.target.closest && ev.target.closest(".item");
       if (card) { pressed = card; remember(card); }
     });
-    box.addEventListener("input", function () { show(); later(); });
+    box.addEventListener("input", typed);
     sel.addEventListener("change", function () { show(); later(); });
     Array.prototype.forEach.call(doc.querySelectorAll("input.f"), function (r) {
       r.addEventListener("change", function () { if (r.checked) { kind = r.value; show(); later(); } });
